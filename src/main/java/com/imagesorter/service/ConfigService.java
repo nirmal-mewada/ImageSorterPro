@@ -10,6 +10,7 @@ import java.io.IOException;
 import java.nio.file.Paths;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.prefs.Preferences;
 
 /**
  * Service for managing application configuration
@@ -17,8 +18,13 @@ import java.util.List;
  */
 public class ConfigService {
 
+    private static final String PREF_KEY_CONFIG_PATH = "customConfigPath";
+    private static final Preferences preferences = Preferences.userNodeForPackage(ConfigService.class);
+
     private static final String OLD_CONFIG_DIR = System.getProperty("user.dir");
-    private static final String CONFIG_DIR = System.getProperty("user.home") + File.separator + ".imagesorterpro";
+    private static final String USER_HOME_CONFIG_DIR = System.getProperty("user.home") + File.separator + ".imagesorterpro";
+    private static final String APPDATA_CONFIG_DIR = getAppDataDirectory();
+    private static final String CONFIG_DIR = APPDATA_CONFIG_DIR;
     private static final String DEFAULT_CONFIG_FILE = "image_sort_config.json";
     private static final String POINTER_FILE = "config_pointer.txt";
     private static final String DEFAULT_CONFIG_PATH = CONFIG_DIR + File.separator + DEFAULT_CONFIG_FILE;
@@ -29,59 +35,124 @@ public class ConfigService {
     private ObjectMapper objectMapper;
     private String configPath;
 
+    private static String getAppDataDirectory() {
+        String appData = System.getenv("APPDATA");
+        if (appData != null && !appData.trim().isEmpty()) {
+            return appData + File.separator + "ImageSorterPro";
+        }
+        return System.getProperty("user.home") + File.separator + ".imagesorterpro";
+    }
+
     private ConfigService() {
         this.objectMapper = new ObjectMapper();
         this.objectMapper.enable(SerializationFeature.INDENT_OUTPUT);
         this.objectMapper.configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false);
 
-        // Migrate configuration from old working directory if it exists
+        createConfigDirectory();
         migrateOldConfig();
-
         resolveConfigPath();
 
         this.config = new ConfigSettings();
-
-        // Ensure new config directory exists
-        createConfigDirectory();
     }
 
     private void resolveConfigPath() {
-        File pointerFile = new File(POINTER_PATH);
+        // 1. OS-level Preferences Registry (persists across Windows reinstalls/upgrades)
+        try {
+            String prefPath = preferences.get(PREF_KEY_CONFIG_PATH, null);
+            if (prefPath != null && !prefPath.trim().isEmpty()) {
+                File prefFile = new File(prefPath.trim());
+                if (prefFile.exists()) {
+                    configPath = prefFile.getAbsolutePath();
+                    System.out.println("Resolved config path from Preferences: " + configPath);
+                    return;
+                }
+            }
+        } catch (Exception e) {
+            System.err.println("Failed to read config path from Preferences: " + e.getMessage());
+        }
+
+        // 2. Check APPDATA pointer file (%APPDATA%\ImageSorterPro\config_pointer.txt)
+        String appDataPointerPath = APPDATA_CONFIG_DIR + File.separator + POINTER_FILE;
+        if (checkPointerFile(appDataPointerPath)) return;
+
+        // 3. Check USER.HOME pointer file (~/.imagesorterpro/config_pointer.txt)
+        String userHomePointerPath = USER_HOME_CONFIG_DIR + File.separator + POINTER_FILE;
+        if (checkPointerFile(userHomePointerPath)) return;
+
+        // 4. Check DEFAULT_CONFIG_FILE in APPDATA
+        File appDataConfigFile = new File(APPDATA_CONFIG_DIR + File.separator + DEFAULT_CONFIG_FILE);
+        if (appDataConfigFile.exists()) {
+            configPath = appDataConfigFile.getAbsolutePath();
+            return;
+        }
+
+        // 5. Check DEFAULT_CONFIG_FILE in USER.HOME
+        File userHomeConfigFile = new File(USER_HOME_CONFIG_DIR + File.separator + DEFAULT_CONFIG_FILE);
+        if (userHomeConfigFile.exists()) {
+            configPath = userHomeConfigFile.getAbsolutePath();
+            return;
+        }
+
+        configPath = DEFAULT_CONFIG_PATH;
+    }
+
+    private boolean checkPointerFile(String pointerPath) {
+        File pointerFile = new File(pointerPath);
         if (pointerFile.exists()) {
             try {
                 byte[] bytes = java.nio.file.Files.readAllBytes(pointerFile.toPath());
                 String customPath = new String(bytes, java.nio.charset.StandardCharsets.UTF_8).trim();
-                if (!customPath.isEmpty()) {
+                if (!customPath.isEmpty() && new File(customPath).exists()) {
                     configPath = customPath;
-                    return;
+                    System.out.println("Resolved config path from pointer " + pointerPath + ": " + configPath);
+                    return true;
                 }
             } catch (IOException e) {
-                System.err.println("Failed to read config pointer: " + e.getMessage());
+                System.err.println("Failed to read config pointer (" + pointerPath + "): " + e.getMessage());
             }
         }
-        configPath = DEFAULT_CONFIG_PATH;
+        return false;
     }
 
     public void setConfigPath(String newPath) {
         if (newPath == null || newPath.trim().isEmpty()) {
             return;
         }
-        
-        File newFile = new File(newPath);
+
+        String absPath = new File(newPath).getAbsolutePath();
+        File newFile = new File(absPath);
         File parent = newFile.getParentFile();
         if (parent != null && !parent.exists()) {
             parent.mkdirs();
         }
-        
-        File pointerFile = new File(POINTER_PATH);
+
+        // Save to OS preferences (Windows Registry)
         try {
-            java.nio.file.Files.write(pointerFile.toPath(), newPath.getBytes(java.nio.charset.StandardCharsets.UTF_8));
-        } catch (IOException e) {
-            System.err.println("Failed to write config pointer: " + e.getMessage());
+            preferences.put(PREF_KEY_CONFIG_PATH, absPath);
+            preferences.flush();
+        } catch (Exception e) {
+            System.err.println("Failed to save config path to Preferences: " + e.getMessage());
         }
-        
-        this.configPath = newPath;
+
+        // Save to APPDATA and USER.HOME pointer files
+        writePointerFile(APPDATA_CONFIG_DIR + File.separator + POINTER_FILE, absPath);
+        writePointerFile(USER_HOME_CONFIG_DIR + File.separator + POINTER_FILE, absPath);
+
+        this.configPath = absPath;
         saveConfig();
+    }
+
+    private void writePointerFile(String pointerPath, String targetPath) {
+        try {
+            File pointerFile = new File(pointerPath);
+            File parent = pointerFile.getParentFile();
+            if (parent != null && !parent.exists()) {
+                parent.mkdirs();
+            }
+            java.nio.file.Files.write(pointerFile.toPath(), targetPath.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        } catch (IOException e) {
+            System.err.println("Failed to write config pointer to " + pointerPath + ": " + e.getMessage());
+        }
     }
 
     public static synchronized ConfigService getInstance() {
@@ -96,7 +167,7 @@ public class ConfigService {
      */
     public void loadConfig() {
         File configFile = new File(configPath);
-        System.out.println("Config Path: "+configPath);
+        System.out.println("Config Path: " + configPath);
         if (configFile.exists()) {
             try {
                 config = objectMapper.readValue(configFile, ConfigSettings.class);
@@ -133,8 +204,22 @@ public class ConfigService {
     public void saveConfig() {
         try {
             File configFile = new File(configPath);
+            File parent = configFile.getParentFile();
+            if (parent != null && !parent.exists()) {
+                parent.mkdirs();
+            }
             objectMapper.writeValue(configFile, config);
             System.out.println("Configuration saved to: " + configPath);
+
+            // Persist active path to Registry & pointer files
+            try {
+                preferences.put(PREF_KEY_CONFIG_PATH, configFile.getAbsolutePath());
+                preferences.flush();
+            } catch (Exception e) {
+                // ignore
+            }
+            writePointerFile(APPDATA_CONFIG_DIR + File.separator + POINTER_FILE, configFile.getAbsolutePath());
+            writePointerFile(USER_HOME_CONFIG_DIR + File.separator + POINTER_FILE, configFile.getAbsolutePath());
         } catch (IOException e) {
             System.err.println("Failed to save configuration: " + e.getMessage());
         }
@@ -180,28 +265,28 @@ public class ConfigService {
      * Creates the configuration directory if it doesn't exist
      */
     private void createConfigDirectory() {
-        File configDir = new File(CONFIG_DIR);
-        if (!configDir.exists()) {
-            if (configDir.mkdirs()) {
-                System.out.println("Created configuration directory: " + CONFIG_DIR);
-            } else {
-                System.err.println("Failed to create configuration directory: " + CONFIG_DIR);
-            }
+        File appDataDir = new File(APPDATA_CONFIG_DIR);
+        if (!appDataDir.exists()) {
+            appDataDir.mkdirs();
+        }
+        File userHomeDir = new File(USER_HOME_CONFIG_DIR);
+        if (!userHomeDir.exists()) {
+            userHomeDir.mkdirs();
         }
     }
 
     /**
      * Migrates configuration file and pointer file from the old user.dir location
-     * to the new user.home/.imagesorterpro location.
+     * to the new APPDATA location.
      */
     private void migrateOldConfig() {
         File oldConfig = new File(OLD_CONFIG_DIR + File.separator + DEFAULT_CONFIG_FILE);
         File oldPointer = new File(OLD_CONFIG_DIR + File.separator + POINTER_FILE);
-        File newDir = new File(CONFIG_DIR);
+        File newDir = new File(APPDATA_CONFIG_DIR);
 
         // Migrate pointer file first if old exists but new doesn't
         if (oldPointer.exists()) {
-            File newPointer = new File(POINTER_PATH);
+            File newPointer = new File(APPDATA_CONFIG_DIR + File.separator + POINTER_FILE);
             if (!newPointer.exists()) {
                 if (!newDir.exists()) {
                     newDir.mkdirs();
@@ -284,6 +369,4 @@ public class ConfigService {
 
         return true;
     }
-
-
 }

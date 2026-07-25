@@ -130,13 +130,16 @@ public class MediaBar extends HBox { // MediaBar extends Horizontal Box
         Platform.runLater(new Runnable() {
             public void run()
             {
-                // Updating to the new time value
-                // This will move the slider while running your video
-                time.setValue(mediaPlayer.getCurrentTime().toMillis()/
-                        mediaPlayer.getTotalDuration()
-                                .toMillis()
-                        * 100);
-                updateTime();
+                if (mediaPlayer != null) {
+                    Duration total = mediaPlayer.getTotalDuration();
+                    if (total != null && !total.isUnknown() && total.toMillis() > 0) {
+                        double pos = (mediaPlayer.getCurrentTime().toMillis() / total.toMillis()) * 100.0;
+                        if (!Double.isNaN(pos) && !Double.isInfinite(pos)) {
+                            time.setValue(pos);
+                        }
+                    }
+                    updateTime();
+                }
             }
         });
     }

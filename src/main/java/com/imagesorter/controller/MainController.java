@@ -24,6 +24,7 @@ import javafx.scene.control.Menu;
 import javafx.scene.control.MenuItem;
 import javafx.scene.control.OverrunStyle;
 import javafx.scene.control.ScrollPane;
+import javafx.scene.control.TextField;
 import javafx.scene.image.Image;
 import javafx.scene.image.ImageView;
 import javafx.scene.input.KeyCode;
@@ -74,6 +75,8 @@ public class MainController implements Initializable {
     @FXML private  CheckBox autoAdvanceCheckBox;
 
     @FXML private ListView<String> hotkeyListView;
+    @FXML private TextField shortcutSearchField;
+    private final List<String> allHotkeyDisplays = new ArrayList<>();
     @FXML private VBox rightVBox;
     @FXML private GridPane metadataGridPane;
     @FXML private ImageView imageView;
@@ -377,6 +380,16 @@ public class MainController implements Initializable {
                 }
             }
         });
+
+        if (shortcutSearchField != null) {
+            shortcutSearchField.textProperty().addListener((obs, oldVal, newVal) -> filterHotkeyList());
+            shortcutSearchField.setOnKeyPressed(event -> {
+                if (event.getCode() == KeyCode.ESCAPE) {
+                    shortcutSearchField.clear();
+                    setupKeyboardFocus();
+                }
+            });
+        }
     }
 
     private void setupMenuItems() {
@@ -780,9 +793,11 @@ public class MainController implements Initializable {
 
         ImageFile currentImageFile = currentImages.get(currentImageIndex);
 
-        // Capture old player for deferred disposal — prevents blocking new content setup
-        Player oldPlayer = currentMediaPlayer;
-        currentMediaPlayer = null;
+        // Dispose previous player immediately so native decoders are freed before creating the new player
+        if (currentMediaPlayer != null) {
+            currentMediaPlayer.dispose();
+            currentMediaPlayer = null;
+        }
 
         if(currentImageFile.isVideoFile()){
             System.out.println("Video file detected: "+ currentImageFile.getName());
@@ -807,7 +822,8 @@ public class MainController implements Initializable {
                         imageScrollPane.heightProperty()
                 );
             } catch (Exception e) {
-                throw  new RuntimeException(e);
+                System.err.println("Failed to initialize video player: " + e.getMessage());
+                return;
             }
 
             mediaContainer.getChildren().clear();
@@ -872,15 +888,6 @@ public class MainController implements Initializable {
                 });
                 currentImageLoadFuture = imageService.submitTask(currentImageLoadTask);
             }
-        }
-
-        // Dispose old player on next FX pulse so new content renders first
-        if (oldPlayer != null) {
-            // Mute immediately to prevent audio overlap during deferred disposal
-            if (oldPlayer.player != null) {
-                oldPlayer.player.setMute(true);
-            }
-            Platform.runLater(oldPlayer::dispose);
         }
 
         updateStatusBar();
@@ -1598,27 +1605,41 @@ public class MainController implements Initializable {
     }
 
     private void updateHotkeyList() {
-        hotkeyListView.getItems().clear();
+        allHotkeyDisplays.clear();
         ConfigSettings config = configService.getConfig();
 
         // Add numbers 1-9
         for (int i = 1; i <= 9; i++) {
             addHotKeyDisplay(config, String.valueOf(i), i);
-
         }
 
         // Add letters a-z
         for (char c = 'a'; c <= 'z'; c++) {
             addHotKeyDisplay(config, String.valueOf(c), c);
         }
+
+        filterHotkeyList();
     }
 
     private void addHotKeyDisplay(ConfigSettings config, String s, int i) {
         String hotkey = s;
         String path = config.getFolderPath(hotkey);
-        if(path != null && !path.trim().isEmpty()){
-            String displayText = String.format("[%s] %s", hotkey, path );
-            hotkeyListView.getItems().add(displayText);
+        if (path != null && !path.trim().isEmpty()) {
+            String displayText = String.format("[%s] %s", hotkey, path);
+            allHotkeyDisplays.add(displayText);
+        }
+    }
+
+    private void filterHotkeyList() {
+        if (hotkeyListView == null) return;
+        String query = shortcutSearchField != null && shortcutSearchField.getText() != null
+                ? shortcutSearchField.getText().trim().toLowerCase() : "";
+
+        hotkeyListView.getItems().clear();
+        for (String item : allHotkeyDisplays) {
+            if (query.isEmpty() || item.toLowerCase().contains(query)) {
+                hotkeyListView.getItems().add(item);
+            }
         }
     }
 

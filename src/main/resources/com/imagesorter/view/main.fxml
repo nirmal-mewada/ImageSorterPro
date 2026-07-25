@@ -157,6 +157,7 @@
                           selected="true" styleClass="help-text" />
                 <Separator />
 
+                <TextField fx:id="shortcutSearchField" promptText="🔍 Search shortcuts..." focusTraversable="false" />
 
                 <ListView fx:id="hotkeyListView" VBox.vgrow="ALWAYS"
                           styleClass="hotkey-list1" minHeight="200.0">

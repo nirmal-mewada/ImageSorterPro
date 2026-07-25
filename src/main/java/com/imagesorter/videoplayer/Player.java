@@ -26,7 +26,7 @@ public class Player extends BorderPane {
     public Player(ImageFile currentImageFile) throws MalformedURLException {
         // Prepare Media and Player
         this.currentImageFile = currentImageFile;
-        String file = currentImageFile.getFile().toURI().toURL().toExternalForm();
+        String file = currentImageFile.getFile().toURI().toString();
         media = new Media(file);
         player = new MediaPlayer(media);
         view = new MediaView(player);
@@ -44,16 +44,22 @@ public class Player extends BorderPane {
         setRotation();
 
         setStyle("-fx-background-color:#bfc2c7;");
-//        player.play();
         player.setOnReady(() -> {
             setRotation();
             player.play();
         });
 
-        // Handle error or stalled media
-        player.setOnError(() -> System.err.println("Error: " + player.getError()));
-        player.setOnEndOfMedia(() -> player.stop());
+        // If already READY (e.g. loaded fast), start playing immediately
+        if (player.getStatus() == MediaPlayer.Status.READY ||
+            player.getStatus() == MediaPlayer.Status.PAUSED ||
+            player.getStatus() == MediaPlayer.Status.STOPPED) {
+            setRotation();
+            player.play();
+        }
 
+        // Handle error or stalled media
+        player.setOnError(() -> System.err.println("MediaPlayer Error: " + player.getError()));
+        player.setOnEndOfMedia(() -> player.stop());
     }
 
     /**
@@ -95,7 +101,7 @@ public class Player extends BorderPane {
             player.play();
         }
 
-        player.setOnError(() -> System.err.println("Error: " + player.getError()));
+        player.setOnError(() -> System.err.println("MediaPlayer Error: " + player.getError()));
         player.setOnEndOfMedia(() -> player.stop());
     }
 
@@ -183,6 +189,8 @@ public class Player extends BorderPane {
     }
 
     public void play() {
-//        player.play();
+        if (player != null) {
+            player.play();
+        }
     }
 }

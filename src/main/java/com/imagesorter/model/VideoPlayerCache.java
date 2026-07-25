@@ -38,8 +38,8 @@ public class VideoPlayerCache {
     }
 
     public VideoPlayerCache(int maxSize) {
-        this.maxSize = Math.max(1, maxSize);
-        this.cache = new LinkedHashMap<String, CacheEntry>(maxSize + 1, 0.75f, true) {
+        this.maxSize = Math.min(2, Math.max(1, maxSize));
+        this.cache = new LinkedHashMap<String, CacheEntry>(this.maxSize + 1, 0.75f, true) {
             @Override
             protected boolean removeEldestEntry(Map.Entry<String, CacheEntry> eldest) {
                 if (size() > VideoPlayerCache.this.maxSize) {
@@ -66,19 +66,22 @@ public class VideoPlayerCache {
         if (filePath == null || cache.containsKey(filePath)) {
             return;
         }
-        try {
-            String url = new File(filePath).toURI().toURL().toExternalForm();
-            Media media = new Media(url);
-            MediaPlayer mediaPlayer = new MediaPlayer(media);
-            // Keep the player muted and paused while it sits in the cache
-            mediaPlayer.setMute(true);
-            mediaPlayer.setAutoPlay(false);
-            cache.put(filePath, new CacheEntry(media, mediaPlayer));
-        } catch (MalformedURLException e) {
-            System.err.println("VideoPlayerCache: failed to preload " + filePath + " - " + e.getMessage());
-        } catch (Exception e) {
-            System.err.println("VideoPlayerCache: error preloading " + filePath + " - " + e.getMessage());
-        }
+        javafx.application.Platform.runLater(() -> {
+            synchronized (VideoPlayerCache.this) {
+                if (cache.containsKey(filePath)) return;
+                try {
+                    String url = new File(filePath).toURI().toString();
+                    Media media = new Media(url);
+                    MediaPlayer mediaPlayer = new MediaPlayer(media);
+                    // Keep the player muted and paused while it sits in the cache
+                    mediaPlayer.setMute(true);
+                    mediaPlayer.setAutoPlay(false);
+                    cache.put(filePath, new CacheEntry(media, mediaPlayer));
+                } catch (Exception e) {
+                    System.err.println("VideoPlayerCache: error preloading " + filePath + " - " + e.getMessage());
+                }
+            }
+        });
     }
 
     /**
