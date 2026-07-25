@@ -1358,6 +1358,7 @@ public class MainController implements Initializable {
         }
 
         clearVideo();
+        imageService.clearCache(currentImageFile);
         boolean success = false;
         if (isCopyMode) {
             try {
@@ -1369,7 +1370,13 @@ public class MainController implements Initializable {
                 showAlert("Error", "Failed to copy file: " + e.getMessage());
             }
         } else {
-            success = sourceFile.renameTo(destinationFile);
+            try {
+                java.nio.file.Files.move(sourceFile.toPath(), destinationFile.toPath(),
+                        java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+                success = true;
+            } catch (Exception e) {
+                success = sourceFile.renameTo(destinationFile);
+            }
             if (success) {
                 lastAction.setText("Last Action: [Moved] " + sourceFile.getName() +" -> " + destinationFolder.getPath());
                 System.out.println("Moved: " + sourceFile.getAbsolutePath() + " -> " + destinationFile.getAbsolutePath());
@@ -1442,7 +1449,17 @@ public class MainController implements Initializable {
             addLastAction(new LastAction(LastAction.ActionType.DELETE, sourceFile, destinationFile));
 
             clearVideo();
-            if (sourceFile.renameTo(destinationFile)) {
+            imageService.clearCache(currentImageFile);
+            boolean deleteSuccess = false;
+            try {
+                java.nio.file.Files.move(sourceFile.toPath(), destinationFile.toPath(),
+                        java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+                deleteSuccess = true;
+            } catch (Exception e) {
+                deleteSuccess = sourceFile.renameTo(destinationFile);
+            }
+
+            if (deleteSuccess) {
                 lastAction.setText("Last Action: [Deleted] " + currentImageFile.getName());
                 System.out.println("Last Action: [Deleted] "+currentImageFile.getFile().getAbsolutePath());
                 // Remove from list
@@ -1473,7 +1490,11 @@ public class MainController implements Initializable {
     }
 
     private void clearVideo() {
-        if(currentMediaPlayer!= null){
+        if (currentImages != null && currentImageIndex >= 0 && currentImageIndex < currentImages.size()) {
+            ImageFile current = currentImages.get(currentImageIndex);
+            imageService.clearCache(current);
+        }
+        if (currentMediaPlayer != null) {
             currentMediaPlayer.dispose();
             currentMediaPlayer = null;
         }
